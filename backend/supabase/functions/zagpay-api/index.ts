@@ -4,18 +4,14 @@ import {
   paymentRequest,
   phone,
   pin,
-  statement,
   text,
-  uuid,
 } from "./validation.ts";
-import { sendAuthEmail } from "./auth-email.ts";
-import { authentication, registration } from "./devices.ts";
-
+import { signup } from "./signup.ts";
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization,apikey,x-client-info,content-type",
-  "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,PATCH,OPTIONS",
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
 };
@@ -25,23 +21,23 @@ function json(data: unknown, status = 200) {
     headers: { ...cors, "Content-Type": "application/json" },
   });
 }
-function serverKey(): string {
+function serverKey() {
   for (const name of ["SUPABASE_SECRET_KEY", "SUPABASE_SECRET_KEY_DEFAULT"]) {
-    const value = Deno.env.get(name);
-    if (value?.startsWith("sb_secret_")) return value;
+    const v = Deno.env.get(name);
+    if (v?.startsWith("sb_secret_")) return v;
   }
-  const mapping = Deno.env.get("SUPABASE_SECRET_KEYS");
-  if (mapping) {
-    try {
-      for (const value of Object.values(JSON.parse(mapping)))
-        if (typeof value === "string") {
-          if (value.startsWith("sb_secret_")) return value;
-          const secret = Deno.env.get(value);
-          if (secret) return secret;
-        }
-    } catch {
-      /* use platform compatibility key below */
+  try {
+    for (const value of Object.values(
+      JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}"),
+    )) {
+      if (typeof value === "string") {
+        if (value.startsWith("sb_secret_")) return value;
+        const secret = Deno.env.get(value);
+        if (secret) return secret;
+      }
     }
+  } catch {
+    /* platform compatibility key below */
   }
   return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 }
@@ -50,8 +46,8 @@ async function body(req: Request): Promise<Record<string, unknown>> {
     throw new RequestError("Send this request as JSON.", 415);
   const reader = req.body?.getReader();
   if (!reader) throw new RequestError("The request body is missing.");
-  let size = 0;
   const chunks: Uint8Array[] = [];
+  let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -62,140 +58,103 @@ async function body(req: Request): Promise<Record<string, unknown>> {
     }
     chunks.push(value);
   }
-  const joined = new Uint8Array(size);
+  const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) {
-    joined.set(chunk, offset);
+    bytes.set(chunk, offset);
     offset += chunk.length;
   }
-  let result: unknown;
+  let parsed;
   try {
-    result = JSON.parse(new TextDecoder().decode(joined));
+    parsed = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     throw new RequestError("The request body is invalid.");
   }
-  if (!result || Array.isArray(result) || typeof result !== "object")
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
     throw new RequestError("The request body is invalid.");
-  return result as Record<string, unknown>;
+  return parsed;
 }
-
-Deno.serve(async (req: Request) => {
+Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
-    const url = new URL(req.url);
-    const route = url.pathname.split("/zagpay-api")[1] || "/";
+    const url = new URL(req.url),
+      route = url.pathname.split("/zagpay-api")[1] || "/";
     if (route === "/health" && req.method === "GET")
       return json({
         status: "ok",
         service: "zagpay-api",
-        version: "2.0.0",
+        version: "3.0.0",
         mode: "sandbox",
       });
+    const projectUrl = Deno.env.get("SUPABASE_URL") || "",
+      key = serverKey();
+    const db = createClient(projectUrl, key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    if (route === "/auth/signup" && req.method === "POST")
+      return json(await signup(db, await body(req), projectUrl, key), 201);
     if (
-      ["/auth/passkey/options", "/auth/passkey/verify"].includes(route) &&
-      req.method === "POST"
-    ) {
-      const key = serverKey(),
-        projectUrl = Deno.env.get("SUPABASE_URL") || "";
-      const admin = createClient(projectUrl, key, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
-      try {
-        return json(
-          await authentication(admin, route, await body(req), projectUrl, key),
-        );
-      } catch (e) {
-        if (e instanceof RequestError) throw e;
-        return json(
-          { error: "Device sign-in could not be verified. Please try again." },
-          400,
-        );
-      }
-    }
-    if (
-      ["/auth/signup", "/auth/resend", "/auth/recovery"].includes(route) &&
-      req.method === "POST"
-    ) {
-      const secret = serverKey(),
-        projectUrl = Deno.env.get("SUPABASE_URL") || "";
-      const admin = createClient(projectUrl, secret, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
-      return json(
-        await sendAuthEmail(admin, route, await body(req), projectUrl, secret),
-        202,
-      );
-    }
+      ![
+        /^\/account$/,
+        /^\/onboard$/,
+        /^\/recipient$/,
+        /^\/payments$/,
+        /^\/profile$/,
+        /^\/admin\/overview$/,
+      ].some((p) => p.test(route))
+    )
+      return json({ error: "This endpoint was not found." }, 404);
     const token = req.headers
       .get("authorization")
       ?.match(/^Bearer (.+)$/i)?.[1];
-    if (!token) return json({ error: "Log in to continue." }, 401);
-    // No client-provided user id is accepted. The Auth server validates every token.
-    const db = createClient(Deno.env.get("SUPABASE_URL") || "", serverKey(), {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    if (!token) return json({ error: "Sign in to continue." }, 401);
     const auth = await db.auth.getUser(token);
     if (auth.error || !auth.data.user)
       return json(
-        { error: "Your session has ended. Please log in again." },
+        { error: "Your session has ended. Please sign in again." },
         401,
       );
-    const user = auth.data.user;
-    const userId = user.id;
-    if (!user.email_confirmed_at)
-      return json(
-        { error: "Verify your email address before opening your account." },
-        403,
-      );
-    const writing = !["GET", "HEAD"].includes(req.method);
-    const rate = await db.rpc("bank_rate_limit", {
-      p_bucket: userId + ":" + (writing ? "write" : "read"),
-      p_max: writing ? 40 : 180,
+    const user = auth.data.user,
+      userId = user.id;
+    const limit = await db.rpc("bank_rate_limit", {
+      p_bucket: userId + ":" + (req.method === "GET" ? "read" : "write"),
+      p_max: req.method === "GET" ? 180 : 40,
       p_seconds: 60,
     });
-    if (rate.error) throw new Error("Rate limiter unavailable");
-    if (!rate.data)
+    if (limit.error) throw limit.error;
+    if (!limit.data)
       return json({ error: "Too many requests. Please wait a minute." }, 429);
-    if (
-      ["/passkeys/register/options", "/passkeys/register/verify"].includes(
-        route,
-      ) &&
-      req.method === "POST"
-    ) {
-      try {
-        return json(await registration(db, user, route, await body(req)));
-      } catch (e) {
-        if (e instanceof RequestError) throw e;
-        return json(
-          { error: "Device setup could not be verified. Please start again." },
-          400,
-        );
-      }
-    }
     async function snapshot() {
-      const result = await db.rpc("bank_snapshot", { p_user_id: userId });
-      if (result.error) throw result.error;
-      return result.data;
+      const r = await db.rpc("demo_snapshot", { p_user_id: userId });
+      if (r.error) throw r.error;
+      return r.data;
     }
     if (route === "/account" && req.method === "GET")
       return json(await snapshot());
+    if (route === "/admin/overview" && req.method === "GET") {
+      if (user.app_metadata.role !== "admin")
+        return json({ error: "This page is for the admin account." }, 403);
+      const r = await db.rpc("demo_admin_overview");
+      if (r.error) throw r.error;
+      return json(r.data);
+    }
+    if (user.app_metadata.role === "admin")
+      return json({ error: "Use a customer account for demo payments." }, 403);
     if (route === "/onboard" && req.method === "POST") {
       const b = await body(req);
-      const result = await db.rpc("bank_onboard", {
+      const r = await db.rpc("demo_onboard", {
         p_user_id: userId,
         p_full_name: text(b.fullName, "full name"),
         p_phone: phone(b.phone),
         p_pin: pin(b.pin),
       });
-      if (result.error) {
-        if (result.error.code === "23505")
-          return json(
-            { error: "That phone number already belongs to a Zagpay account." },
-            409,
-          );
-        throw result.error;
-      }
-      return json(result.data, 201);
+      if (r.error?.code === "23505")
+        return json(
+          { error: "That phone number already has an account." },
+          409,
+        );
+      if (r.error) throw r.error;
+      return json(r.data, 201);
     }
     if (route === "/recipient" && req.method === "GET") {
       const lookup = text(
@@ -203,183 +162,87 @@ Deno.serve(async (req: Request) => {
         "recipient account",
         32,
       );
-      let profile;
+      let owner: string | undefined;
       if (/^ZG\d{10}$/.test(lookup)) {
-        const account = await db
+        const a = await db
           .from("accounts")
-          .select("user_id,account_number")
+          .select("user_id")
           .eq("account_number", lookup)
           .maybeSingle();
-        if (account.error) throw account.error;
-        if (account.data) {
-          const result = await db
-            .from("profiles")
-            .select("id,full_name,phone")
-            .eq("id", account.data.user_id)
-            .single();
-          profile = result.data;
-        }
+        if (a.error) throw a.error;
+        owner = a.data?.user_id;
       } else {
-        const result = await db
+        const p = await db
           .from("profiles")
-          .select("id,full_name,phone")
+          .select("id")
           .eq("phone", phone(lookup))
           .maybeSingle();
-        if (result.error) throw result.error;
-        profile = result.data;
+        if (p.error) throw p.error;
+        owner = p.data?.id;
       }
-      if (!profile)
+      if (!owner)
         return json(
           { error: "No Zagpay account was found. Check the number." },
           404,
         );
-      if (profile.id === userId)
-        return json({ error: "Choose another Zagpay account." }, 400);
-      return json({ name: profile.full_name, account: lookup });
+      if (owner === userId)
+        return json({ error: "Choose another customer's account." }, 400);
+      const person = await db.auth.admin.getUserById(owner);
+      if (person.error) throw person.error;
+      if (person.data.user.app_metadata.role === "admin")
+        return json({ error: "Choose a customer account." }, 400);
+      const p = await db
+        .from("profiles")
+        .select("full_name")
+        .eq("id", owner)
+        .single();
+      if (p.error) throw p.error;
+      return json({ name: p.data.full_name, account: lookup });
     }
     if (route === "/payments" && req.method === "POST") {
       const b = paymentRequest(await body(req));
-      const result = await db.rpc("bank_pay", {
+      const r = await db.rpc("demo_pay", {
         p_user_id: userId,
         p_id: b.id,
         p_kind: b.kind,
-        p_network: b.network,
-        p_recipient: b.recipient,
         p_account: b.account,
         p_amount: b.amount,
         p_note: b.note,
-        p_provider: b.provider,
         p_pin: b.pin,
-        p_save: b.saveRecipient,
       });
-      if (result.error) throw result.error;
-      if (!result.data?.ok)
+      if (r.error) throw r.error;
+      if (!r.data?.ok)
         return json(
-          result.data,
-          result.data?.code === "pin_locked"
+          r.data,
+          r.data?.code === "pin_locked"
             ? 429
-            : result.data?.code === "idempotency_conflict"
+            : r.data?.code === "idempotency_conflict"
               ? 409
               : 400,
         );
       return json(
-        { ...result.data, snapshot: await snapshot() },
-        result.data.replayed ? 200 : 201,
-      );
-    }
-    if (route === "/pin" && req.method === "PATCH") {
-      const b = await body(req);
-      const result = await db.rpc("bank_change_pin", {
-        p_user_id: userId,
-        p_old_pin: pin(b.oldPin),
-        p_new_pin: pin(b.newPin),
-      });
-      if (result.error) throw result.error;
-      return json(
-        result.data,
-        result.data?.ok ? 200 : result.data?.code === "pin_locked" ? 429 : 400,
+        { ...r.data, snapshot: await snapshot() },
+        r.data.replayed ? 200 : 201,
       );
     }
     if (route === "/profile" && req.method === "PATCH") {
       const b = await body(req);
-      const result = await db
+      const r = await db
         .from("profiles")
         .update({ full_name: text(b.fullName, "full name") })
         .eq("id", userId)
         .select("id")
         .single();
-      if (result.error) throw result.error;
+      if (r.error) throw r.error;
       return json(await snapshot());
-    }
-    if (route === "/preferences" && req.method === "PATCH") {
-      const b = await body(req);
-      const changes: Record<string, boolean> = {};
-      if (typeof b.showBalance === "boolean")
-        changes.show_balance = b.showBalance;
-      if (typeof b.notifications === "boolean")
-        changes.notifications = b.notifications;
-      if (!Object.keys(changes).length)
-        throw new RequestError("Choose a setting to update.");
-      const result = await db
-        .from("preferences")
-        .update(changes)
-        .eq("user_id", userId);
-      if (result.error) throw result.error;
-      return json(await snapshot());
-    }
-    if (route === "/card" && req.method === "PATCH") {
-      const b = await body(req);
-      const changes: Record<string, boolean> = {};
-      if (typeof b.frozen === "boolean") changes.frozen = b.frozen;
-      if (typeof b.onlinePayments === "boolean")
-        changes.online_payments = b.onlinePayments;
-      if (!Object.keys(changes).length)
-        throw new RequestError("Choose a card setting to update.");
-      const result = await db
-        .from("cards")
-        .update(changes)
-        .eq("user_id", userId);
-      if (result.error) throw result.error;
-      return json(await snapshot());
-    }
-    if (route === "/notifications/read" && req.method === "POST") {
-      const b = await body(req);
-      let query = db
-        .from("notifications")
-        .update({ read_at: new Date().toISOString() })
-        .eq("user_id", userId)
-        .is("read_at", null);
-      if (b.id) query = query.eq("id", uuid(b.id));
-      const result = await query;
-      if (result.error) throw result.error;
-      return json(await snapshot());
-    }
-    if (
-      /^\/beneficiaries\/[a-f0-9-]+$/i.test(route) &&
-      req.method === "DELETE"
-    ) {
-      const result = await db
-        .from("beneficiaries")
-        .delete()
-        .eq("user_id", userId)
-        .eq("id", uuid(route.split("/")[2]));
-      if (result.error) throw result.error;
-      return json(await snapshot());
-    }
-    if (route === "/statement" && req.method === "GET") {
-      const rows: Record<string, unknown>[] = [];
-      for (let start = 0; start < 50000; start += 1000) {
-        const result = await db
-          .from("transactions")
-          .select("*")
-          .eq("user_id", userId)
-          .order("created_at", { ascending: false })
-          .order("id")
-          .range(start, start + 999);
-        if (result.error) throw result.error;
-        rows.push(...result.data);
-        if (result.data.length < 1000)
-          return new Response(statement(rows), {
-            headers: {
-              ...cors,
-              "Content-Type": "text/csv;charset=utf-8",
-              "Content-Disposition":
-                'attachment; filename="zagpay-statement.csv"',
-            },
-          });
-      }
-      return json(
-        { error: "This statement is too large. Request a shorter date range." },
-        413,
-      );
     }
     return json({ error: "This endpoint was not found." }, 404);
-  } catch (e) {
-    if (e instanceof RequestError) return json({ error: e.message }, e.status);
-    // Never echo SQL messages, credentials, tokens or submitted PINs.
+  } catch (error) {
+    if (error instanceof RequestError)
+      return json({ error: error.message }, error.status);
     console.error(
       "Zagpay request failed:",
-      e instanceof Error ? e.name : "database_error",
+      error instanceof Error ? error.name : "database_error",
     );
     return json(
       { error: "We could not complete this request. Please try again." },

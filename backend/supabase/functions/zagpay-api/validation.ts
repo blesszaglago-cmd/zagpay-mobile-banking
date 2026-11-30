@@ -6,7 +6,12 @@ export class RequestError extends Error {
   }
 }
 export function text(value: unknown, label: string, max = 80): string {
-  if (typeof value !== "string" || !value.trim() || value.trim().length > max)
+  if (
+    typeof value !== "string" ||
+    !value.trim() ||
+    value.trim().length > max ||
+    value.includes("\0")
+  )
     throw new RequestError(`Enter a valid ${label}.`);
   return value.trim();
 }
@@ -29,99 +34,60 @@ export function phone(value: unknown): string {
 }
 export function pin(value: unknown): string {
   if (typeof value !== "string" || !/^\d{4}$/.test(value))
-    throw new RequestError("Enter your four-digit PIN.");
+    throw new RequestError("Enter your four-digit payment PIN.");
   return value;
 }
-export interface PaymentRequest {
-  id: string;
-  kind: "transfer" | "topup" | "bill" | "airtime" | "qr";
-  network: "Zagpay" | "Mobile money" | "Bank" | "Card";
-  recipient: string;
-  account: string;
-  amount: number;
-  note: string;
-  provider: string;
-  pin: string;
-  saveRecipient: boolean;
-}
-export function paymentRequest(body: Record<string, unknown>): PaymentRequest {
-  const kind = text(body.kind, "payment type");
-  const network = text(body.network, "payment method");
+export function signupRequest(body: Record<string, unknown>) {
+  const email = text(body.email, "email address", 254).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    throw new RequestError("Enter a valid email address.");
   if (
-    !["transfer", "topup", "bill", "airtime", "qr"].includes(kind) ||
-    !["Zagpay", "Mobile money", "Bank", "Card"].includes(network)
+    typeof body.password !== "string" ||
+    body.password.length < 8 ||
+    body.password.length > 128
   )
-    throw new RequestError("Choose a supported payment method.");
+    throw new RequestError("Use a password between 8 and 128 characters.");
+  const fullName = text(body.fullName, "full name");
+  if (fullName.length < 2) throw new RequestError("Enter your full name.");
+  return {
+    email,
+    password: body.password,
+    fullName,
+    phone: phone(body.phone),
+    pin: pin(body.pin),
+  };
+}
+export function paymentRequest(body: Record<string, unknown>) {
+  if (body.kind !== "transfer" && body.kind !== "topup")
+    throw new RequestError("Choose Send money or Top up.");
   if (
     typeof body.amount !== "number" ||
     !Number.isSafeInteger(body.amount) ||
     body.amount < 1 ||
-    body.amount > 1_000_000
+    body.amount > 1000000
   )
     throw new RequestError(
       "Enter an amount between GH₵ 0.01 and GH₵ 10,000.00.",
     );
-  let account = text(body.account, "account number", 32);
-  if (
-    (network === "Mobile money" && kind !== "bill") ||
-    (network === "Zagpay" && !/^ZG\d{10}$/.test(account))
-  )
+  let account =
+    body.kind === "transfer"
+      ? text(body.account, "recipient account", 32)
+      : "self";
+  if (body.kind === "transfer" && !/^ZG\d{10}$/.test(account))
     account = phone(account);
   if (
     body.note !== undefined &&
-    (typeof body.note !== "string" || body.note.length > 120)
+    (typeof body.note !== "string" ||
+      body.note.length > 120 ||
+      body.note.includes("\0"))
   )
-    throw new RequestError("Keep your payment note under 120 characters.");
+    throw new RequestError("Keep your note under 120 characters.");
   return {
     id: uuid(body.id),
-    kind: kind as PaymentRequest["kind"],
-    network: network as PaymentRequest["network"],
-    recipient: text(body.recipient, "recipient name"),
+    kind: body.kind,
     account,
     amount: body.amount,
     note: typeof body.note === "string" ? body.note.trim() : "",
-    provider:
-      typeof body.provider === "string"
-        ? text(body.provider, "provider", 60)
-        : network,
     pin: pin(body.pin),
-    saveRecipient: body.saveRecipient === true,
   };
-}
-export function csvCell(value: unknown): string {
-  let s = String(value ?? "");
-  if (/^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/.test(s)) s = "'" + s;
-  return '"' + s.replace(/"/g, '""') + '"';
-}
-export function statement(rows: Record<string, unknown>[]): string {
-  const headers = [
-    "Date",
-    "Reference",
-    "Recipient",
-    "Account",
-    "Direction",
-    "Amount (GHS)",
-    "Fee (GHS)",
-    "Balance after (GHS)",
-    "Note",
-  ];
-  return (
-    "\uFEFF" +
-    [
-      headers,
-      ...rows.map((r) => [
-        r.created_at,
-        r.reference,
-        r.recipient,
-        r.account,
-        r.direction,
-        (Number(r.amount) / 100).toFixed(2),
-        (Number(r.fee) / 100).toFixed(2),
-        (Number(r.balance_after) / 100).toFixed(2),
-        r.note,
-      ]),
-    ]
-      .map((row) => row.map(csvCell).join(","))
-      .join("\r\n")
-  );
 }

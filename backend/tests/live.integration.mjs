@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-const fixtureFile = process.env.ZAGPAY_TEST_FIXTURES;
-if (!fixtureFile)
+
+if (!process.env.ZAGPAY_ADMIN_EMAIL || !process.env.ZAGPAY_ADMIN_PASSWORD)
   throw new Error(
-    "Set ZAGPAY_TEST_FIXTURES to a private file containing two disposable test users.",
+    "Set ZAGPAY_ADMIN_EMAIL and ZAGPAY_ADMIN_PASSWORD privately for this opt-in test.",
   );
 const config = JSON.parse(
   readFileSync(
@@ -13,273 +13,494 @@ const config = JSON.parse(
     "utf8",
   ),
 );
-const fixtures = JSON.parse(readFileSync(fixtureFile, "utf8"));
 const base = config.url + "/functions/v1/zagpay-api";
-const clients = fixtures.users.map(() =>
+const client = () =>
   createClient(config.url, config.publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false },
-  }),
-);
-const tokens = [];
+  });
+const password = "Demo-" + randomBytes(20).toString("base64url") + "-1";
+const tag = randomBytes(5).toString("hex"),
+  created = [];
 let checks = 0;
-function passed(label) {
+function pass(label) {
   checks++;
   console.log("PASS " + label);
 }
-async function call(who, path, method = "GET", body, status = 200) {
-  const r = await fetch(base + "/" + path, {
+function record() {
+  if (process.env.ZAGPAY_TEST_RECORD)
+    writeFileSync(
+      process.env.ZAGPAY_TEST_RECORD,
+      JSON.stringify({ ids: created.map((u) => u.id), tag }),
+      { mode: 0o600 },
+    );
+}
+async function call(token, path, method = "GET", body, status = 200) {
+  const response = await fetch(base + "/" + path, {
     method,
     headers: {
       apikey: config.publishableKey,
-      ...(who !== null ? { Authorization: "Bearer " + tokens[who] } : {}),
-      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(30000),
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(40000),
   });
-  const b = await r.json();
-  assert.equal(r.status, status, b.error || "Unexpected API status");
-  return b;
+  const data = await response.json();
+  assert.equal(response.status, status, data.error || "Unexpected API status");
+  return data;
 }
-await call(null, "health");
+function details(label) {
+  return {
+    fullName: "QA " + tag + " " + label,
+    email: "zagpay-qa-" + tag + "-" + label.toLowerCase() + "@example.com",
+    phone: "05" + randomInt(10000000, 100000000),
+    password,
+    pin: "1684",
+  };
+}
+async function register(input) {
+  const result = await call(null, "auth/signup", "POST", input, 201);
+  assert.ok(result.session.access_token);
+  assert.ok(result.session.refresh_token);
+  const auth = client();
+  const signed = await auth.auth.setSession(result.session);
+  assert.ifError(signed.error);
+  const user = {
+    ...input,
+    id: signed.data.user.id,
+    token: signed.data.session.access_token,
+    auth,
+  };
+  created.push(user);
+  record();
+  return user;
+}
+const health = await call(null, "health");
+assert.equal(health.version, "3.0.0");
 await call(null, "account", "GET", undefined, 401);
-passed("unauthenticated account requests are rejected");
-for (let i = 0; i < 2; i++) {
-  const { data, error } = await clients[i].auth.signInWithPassword({
-    email: fixtures.users[i].email,
-    password: fixtures.password,
-  });
-  assert.ifError(error);
-  tokens.push(data.session.access_token);
-  assert.equal(data.user.id, fixtures.users[i].id);
-}
-passed("two independent Auth sessions log in");
-const pins = ["1684", "7362"];
-for (let i = 0; i < 2; i++) {
-  const u = fixtures.users[i];
-  await call(
-    i,
-    "onboard",
-    "POST",
-    { fullName: u.name, phone: u.phone, pin: pins[i] },
-    201,
-  );
-}
-let a = await call(0, "account"),
-  b = await call(1, "account");
-const originalA = a.wallet.balance,
-  originalB = b.wallet.balance;
-assert.equal(originalA, 250000);
-assert.equal(originalB, 250000);
-passed("account opening creates a persisted starter-credit ledger entry");
+pass("healthy API rejects anonymous account access");
+await call("invalid-token", "account", "GET", undefined, 401);
+pass("invalid sessions cannot open a dashboard");
+for (const route of [
+  "auth/resend",
+  "auth/recovery",
+  "auth/passkey/options",
+  "passkeys/register/options",
+  "statement",
+  "card",
+  "notifications/read",
+])
+  await call(null, route, "POST", {}, 404);
+pass("email, device, card and export endpoints are absent");
+const invalid = details("Invalid");
+for (const change of [
+  { email: "invalid" },
+  { phone: "123" },
+  { password: "short" },
+  { pin: "abcd" },
+  { fullName: "A" },
+])
+  await call(null, "auth/signup", "POST", { ...invalid, ...change }, 400);
+pass("invalid signup details fail before creating an account");
+const a = await register({
+  ...details("Sender"),
+  role: "admin",
+  app_metadata: { role: "admin" },
+});
+let accountA = await call(a.token, "account");
+assert.equal(accountA.role, "customer");
+assert.equal(accountA.wallet.balance, 250000);
+assert.equal(accountA.wallet.transactions.length, 1);
+assert.equal(accountA.profile.fullName, a.fullName);
+pass(
+  "signup immediately creates a customer session, dashboard and opening balance without email",
+);
+const b = await register(details("Recipient"));
+let accountB = await call(b.token, "account");
+assert.equal(accountB.profile.id, b.id);
+assert.equal(accountB.wallet.balance, 250000);
+pass("a second person can independently sign up and open a saved account");
 await call(
-  0,
-  "onboard",
+  null,
+  "auth/signup",
   "POST",
   {
-    fullName: "Changed without PIN",
-    phone: fixtures.users[1].phone,
-    pin: "0000",
+    fullName: a.fullName,
+    email: a.email,
+    phone: details("Unused").phone,
+    password,
+    pin: a.pin,
   },
-  201,
+  409,
 );
-a = await call(0, "account");
-assert.equal(a.profile.fullName, fixtures.users[0].name);
-assert.equal(a.wallet.balance, originalA);
-passed("replaying onboarding cannot reset PIN or mint another opening balance");
-const own = await clients[0].from("accounts").select("*");
+pass("duplicate email signup reports a useful conflict");
+await call(
+  null,
+  "auth/signup",
+  "POST",
+  { ...details("DuplicatePhone"), phone: a.phone },
+  409,
+);
+pass("duplicate phone signup cannot create another wallet");
+const out = await a.auth.auth.signOut({ scope: "local" });
+assert.ifError(out.error);
+assert.equal((await a.auth.auth.getSession()).data.session, null);
+const again = await a.auth.auth.signInWithPassword({
+  email: a.email,
+  password,
+});
+assert.ifError(again.error);
+a.token = again.data.session.access_token;
+accountA = await call(a.token, "account");
+assert.equal(accountA.profile.id, a.id);
+assert.equal(accountA.wallet.balance, 250000);
+pass("logout clears the session and the same person can sign in again");
+const wrong = await client().auth.signInWithPassword({
+  email: a.email,
+  password: "definitely-wrong-password",
+});
+assert.ok(wrong.error);
+assert.equal(wrong.data.session, null);
+pass("incorrect passwords cannot create a signed-in session");
+const otherDevice = client(),
+  otherLogin = await otherDevice.auth.signInWithPassword({
+    email: a.email,
+    password,
+  });
+assert.ifError(otherLogin.error);
+assert.equal(
+  (await call(otherLogin.data.session.access_token, "account")).profile.id,
+  a.id,
+);
+pass("a fresh device opens the same persisted customer dashboard");
+const own = await a.auth.from("accounts").select("*");
 assert.ifError(own.error);
 assert.equal(own.data.length, 1);
-assert.equal(own.data[0].user_id, fixtures.users[0].id);
-const other = await clients[0]
-  .from("accounts")
-  .select("*")
-  .eq("user_id", fixtures.users[1].id);
+assert.equal(own.data[0].user_id, a.id);
+const other = await a.auth.from("profiles").select("*").eq("id", b.id);
 assert.ifError(other.error);
 assert.equal(other.data.length, 0);
-const direct = await clients[0]
+pass("row access isolates each customer's records");
+const edited = await a.auth
   .from("accounts")
   .update({ balance: 999999 })
-  .eq("user_id", fixtures.users[0].id);
-assert.ok(direct.error);
-passed("RLS isolates customer records and blocks direct balance edits");
-const deny = await clients[0].rpc("bank_snapshot", {
-  p_user_id: fixtures.users[1].id,
+  .eq("user_id", a.id);
+assert.ok(edited.error);
+pass("customers cannot directly edit stored balances");
+await call(a.token, "admin/overview", "GET", undefined, 403);
+const privateRPC = await a.auth.rpc("demo_admin_overview");
+assert.ok(privateRPC.error);
+pass("customer tokens cannot open the admin API or invoke its private routine");
+const forged = await a.auth.auth.updateUser({ data: { role: "admin" } });
+assert.ifError(forged.error);
+assert.equal((await call(a.token, "account")).role, "customer");
+await call(a.token, "admin/overview", "GET", undefined, 403);
+pass("caller-controlled profile metadata cannot grant admin access");
+await call(
+  a.token,
+  "onboard",
+  "POST",
+  { fullName: "Changed", phone: b.phone, pin: "9999" },
+  201,
+);
+assert.equal((await call(a.token, "account")).wallet.balance, 250000);
+assert.equal((await call(a.token, "account")).profile.fullName, a.fullName);
+pass("repeated setup cannot reset a PIN or issue another opening credit");
+const updatedName = "QA " + tag + " Updated";
+await call(a.token, "profile", "PATCH", {
+  fullName: updatedName,
+  userId: b.id,
 });
-assert.ok(deny.error);
-passed("customer credentials cannot invoke backend-only routines");
+assert.equal(
+  (await call(otherLogin.data.session.access_token, "account")).profile
+    .fullName,
+  updatedName,
+);
+assert.equal((await call(b.token, "account")).profile.fullName, b.fullName);
+pass(
+  "profile changes persist across sessions and cannot target another customer",
+);
+for (const destination of [b.phone, accountB.wallet.accountNumber]) {
+  const result = await call(a.token, "recipient?account=" + destination);
+  assert.equal(result.name, b.fullName);
+  assert.deepEqual(Object.keys(result).sort(), ["account", "name"]);
+}
+pass("recipient lookup checks saved names by phone and account number");
+await call(a.token, "recipient?account=" + a.phone, "GET", undefined, 400);
+await call(a.token, "recipient?account=ZG9999999999", "GET", undefined, 404);
+pass("self and missing recipients produce clear errors");
 const payment = {
   id: randomUUID(),
   kind: "transfer",
-  network: "Zagpay",
-  recipient: fixtures.users[1].name,
-  account: fixtures.users[1].phone,
+  account: b.phone,
   amount: 5010,
-  note: "Cross-device integration test",
-  provider: "Zagpay",
-  pin: pins[0],
-  saveRecipient: true,
+  note: "Saved demo transfer",
+  pin: a.pin,
 };
-await call(0, "payments", "POST", { ...payment, pin: "0000" }, 400);
-assert.equal((await call(0, "account")).wallet.balance, originalA);
-passed("incorrect PIN leaves balances unchanged");
-const paid = await call(0, "payments", "POST", payment, 201);
-a = await call(0, "account");
-b = await call(1, "account");
-assert.equal(a.wallet.balance, originalA - 5010);
-assert.equal(b.wallet.balance, originalB + 5010);
+await call(a.token, "payments", "POST", { ...payment, pin: "0000" }, 400);
+assert.equal((await call(a.token, "account")).wallet.balance, 250000);
+pass("an incorrect PIN leaves the stored balance unchanged");
+const paid = await call(
+  a.token,
+  "payments",
+  "POST",
+  { ...payment, userId: b.id, recipient: "Caller-supplied fake name" },
+  201,
+);
+accountA = await call(a.token, "account");
+accountB = await call(b.token, "account");
+assert.equal(accountA.wallet.balance, 244990);
+assert.equal(accountB.wallet.balance, 255010);
+assert.equal(paid.transaction.recipient, b.fullName);
 assert.equal(
-  a.wallet.transactions[0].reference,
-  b.wallet.transactions[0].reference,
+  paid.transaction.reference,
+  accountB.wallet.transactions[0].reference,
 );
-passed("one transfer updates both independent customer accounts atomically");
-const repeated = await call(0, "payments", "POST", payment);
-assert.equal(repeated.transaction.id, paid.transaction.id);
-assert.equal((await call(0, "account")).wallet.balance, a.wallet.balance);
-await call(0, "payments", "POST", { ...payment, amount: 5011 }, 409);
-passed(
-  "idempotency prevents duplicate debits and rejects changed request details",
+pass(
+  "a transfer atomically updates both dashboards using the registered recipient",
 );
+const replay = await call(a.token, "payments", "POST", payment);
+assert.equal(replay.transaction.id, paid.transaction.id);
+assert.equal((await call(a.token, "account")).wallet.balance, 244990);
+await call(a.token, "payments", "POST", { ...payment, amount: 5011 }, 409);
+pass("duplicate submissions produce one debit and changed replays are refused");
 await call(
-  0,
+  a.token,
   "payments",
   "POST",
-  { ...payment, id: randomUUID(), amount: a.wallet.balance + 1 },
+  { ...payment, id: randomUUID(), amount: 244991 },
   400,
 );
-assert.equal((await call(0, "account")).wallet.balance, a.wallet.balance);
-passed("insufficient funds fail without partial changes");
-let found = await call(0, "recipient?account=" + fixtures.users[1].phone);
-assert.equal(found.name, fixtures.users[1].name);
-assert.equal(Object.hasOwn(found, "email"), false);
-passed(
-  "recipient lookup returns a verified account name without private profile fields",
-);
-await call(0, "card", "PATCH", { frozen: true });
-const cardPayment = {
-  ...payment,
-  id: randomUUID(),
-  kind: "qr",
-  network: "Card",
-  recipient: "Campus Café",
-  account: "0551234567",
-  amount: 2500,
-  saveRecipient: false,
-};
-await call(0, "payments", "POST", cardPayment, 400);
-await call(0, "card", "PATCH", { frozen: false, onlinePayments: false });
-await call(0, "payments", "POST", cardPayment, 400);
-await call(0, "card", "PATCH", { onlinePayments: true });
-await call(0, "payments", "POST", cardPayment, 201);
-passed("server enforces card freezing and online-payment restrictions");
-await call(0, "profile", "PATCH", { fullName: "Zagpay Test Alice Updated" });
-const secondDevice = createClient(config.url, config.publishableKey, {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
-const login = await secondDevice.auth.signInWithPassword({
-  email: fixtures.users[0].email,
-  password: fixtures.password,
-});
-assert.ifError(login.error);
-const fromSecond = await fetch(base + "/account", {
-  headers: {
-    apikey: config.publishableKey,
-    Authorization: "Bearer " + login.data.session.access_token,
-  },
-}).then((r) => r.json());
-assert.equal(fromSecond.profile.fullName, "Zagpay Test Alice Updated");
-passed("a new device session sees the same saved account and profile");
-await call(0, "pin", "PATCH", { oldPin: pins[0], newPin: "2684" });
-await call(
-  0,
-  "payments",
-  "POST",
-  { ...payment, id: randomUUID(), amount: 100 },
-  400,
-);
-pins[0] = "2684";
-passed("PIN changes persist and invalidate the old transaction PIN");
-const parallel = { ...payment, id: randomUUID(), amount: 100, pin: pins[0] };
-const duplicates = await Promise.all([
+assert.equal((await call(a.token, "account")).wallet.balance, 244990);
+pass("insufficient funds cannot create a partial transaction");
+const duplicate = { ...payment, id: randomUUID(), amount: 100 };
+const rawPost = (body) =>
   fetch(base + "/payments", {
     method: "POST",
     headers: {
       apikey: config.publishableKey,
-      Authorization: "Bearer " + tokens[0],
+      Authorization: "Bearer " + a.token,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(parallel),
-  }),
-  fetch(base + "/payments", {
-    method: "POST",
-    headers: {
-      apikey: config.publishableKey,
-      Authorization: "Bearer " + tokens[0],
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(parallel),
-  }),
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(40000),
+  });
+const responses = await Promise.all([rawPost(duplicate), rawPost(duplicate)]);
+assert.deepEqual(responses.map((r) => r.status).sort(), [200, 201]);
+pass("concurrent retries still produce only one payment");
+const beforeA = (await call(a.token, "account")).wallet.balance,
+  beforeB = (await call(b.token, "account")).wallet.balance;
+await Promise.all([
+  call(
+    a.token,
+    "payments",
+    "POST",
+    { ...payment, id: randomUUID(), amount: 100 },
+    201,
+  ),
+  call(
+    b.token,
+    "payments",
+    "POST",
+    { ...payment, id: randomUUID(), account: a.phone, amount: 100, pin: b.pin },
+    201,
+  ),
 ]);
-assert.deepEqual(duplicates.map((r) => r.status).sort(), [200, 201]);
-passed("concurrent retries produce one debit");
-a = await call(0, "account");
-const beforeTopup = a.wallet.balance;
+assert.equal((await call(a.token, "account")).wallet.balance, beforeA);
+assert.equal((await call(b.token, "account")).wallet.balance, beforeB);
+pass(
+  "simultaneous opposite transfers complete without deadlock or missing funds",
+);
 await call(
-  0,
+  a.token,
   "payments",
   "POST",
   {
     ...payment,
     id: randomUUID(),
     kind: "topup",
-    network: "Mobile money",
-    recipient: "Wallet top-up",
-    account: fixtures.users[0].phone,
-    amount: 10000,
-    pin: pins[0],
+    account: b.phone,
+    amount: 101,
   },
   201,
 );
-a = await call(0, "account");
-assert.equal(a.wallet.balance, beforeTopup + 10000);
-passed("top-ups update the stored balance with exact pesewa precision");
-const recomputed = a.wallet.transactions.reduce(
-  (sum, t) => sum + (t.direction === "in" ? t.amount : -t.amount - t.fee),
-  0,
+assert.equal((await call(a.token, "account")).wallet.balance, beforeA + 101);
+assert.equal((await call(b.token, "account")).wallet.balance, beforeB);
+pass("top-ups add exact cents to the signed-in wallet only");
+await call(
+  a.token,
+  "payments",
+  "POST",
+  { ...payment, id: randomUUID(), kind: "topup", amount: 1000000 },
+  400,
 );
-assert.equal(recomputed, a.wallet.balance);
-b = await call(1, "account");
-assert.equal(
-  b.wallet.transactions.reduce(
-    (sum, t) => sum + (t.direction === "in" ? t.amount : -t.amount - t.fee),
-    0,
-  ),
-  b.wallet.balance,
+assert.equal((await call(a.token, "account")).wallet.balance, beforeA + 101);
+pass(
+  "the daily top-up limit rejects excess credits without changing the balance",
 );
-passed("both wallet balances reconcile with their persisted ledger entries");
-await call(0, "notifications/read", "POST", {});
-assert.ok(
-  (await call(0, "account")).wallet.notifications.every((n) => n.read_at),
-);
-passed("notification read state persists");
-const response = await fetch(base + "/statement", {
+for (const [kind, amount] of [
+  ["bill", 100],
+  ["transfer", -1],
+  ["transfer", 1.5],
+  ["transfer", 0],
+])
+  await call(
+    a.token,
+    "payments",
+    "POST",
+    { ...payment, id: randomUUID(), kind, amount },
+    400,
+  );
+pass("removed payment types and invalid amounts cannot reach the ledger");
+for (const token of [a.token, b.token]) {
+  const wallet = (await call(token, "account")).wallet;
+  assert.equal(
+    wallet.transactions.reduce(
+      (sum, t) => sum + (t.direction === "in" ? t.amount : -t.amount),
+      0,
+    ),
+    wallet.balance,
+  );
+}
+pass("every ending balance reconciles with its persisted transaction history");
+const malformed = await fetch(base + "/payments", {
+  method: "POST",
   headers: {
     apikey: config.publishableKey,
-    Authorization: "Bearer " + tokens[0],
+    Authorization: "Bearer " + a.token,
+    "Content-Type": "application/json",
   },
+  body: "{invalid",
 });
-assert.equal(response.status, 200);
-const csv = await response.text();
-assert.ok(csv.includes("Balance after (GHS)"));
-assert.ok(csv.includes("Cross-device integration test"));
-passed("statement export reads the complete server-side history");
-const anon = createClient(config.url, config.publishableKey, {
-  auth: { persistSession: false },
+assert.equal(malformed.status, 400);
+const tooLarge = await fetch(base + "/payments", {
+  method: "POST",
+  headers: {
+    apikey: config.publishableKey,
+    Authorization: "Bearer " + a.token,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ text: "x".repeat(9000) }),
 });
-const anonymous = await anon.from("profiles").select("*");
-assert.ok(anonymous.error || anonymous.data.length === 0);
-passed("anonymous requests cannot list customer profiles");
-fixtures.users[0].pin = pins[0];
-fixtures.users[1].pin = pins[1];
-writeFileSync(fixtureFile, JSON.stringify(fixtures), { mode: 0o600 });
-console.log(`Completed ${checks} live integration checks.`);
+assert.equal(tooLarge.status, 413);
+pass("malformed and oversized requests return handled errors");
+const admin = client(),
+  adminLogin = await admin.auth.signInWithPassword({
+    email: process.env.ZAGPAY_ADMIN_EMAIL,
+    password: process.env.ZAGPAY_ADMIN_PASSWORD,
+  });
+assert.ifError(adminLogin.error);
+const adminToken = adminLogin.data.session.access_token;
+assert.equal((await call(adminToken, "account")).role, "admin");
+pass("the admin signs in through normal Auth and receives the admin role");
+const overview = await call(adminToken, "admin/overview");
+assert.ok(overview.customers.some((c) => c.id === a.id));
+assert.ok(overview.customers.some((c) => c.id === b.id));
+assert.ok(
+  overview.transactions.some((t) => t.reference === paid.transaction.reference),
+);
+assert.ok(overview.totals.customers >= 2);
+pass(
+  "the admin dashboard reads current customer accounts and saved transactions",
+);
+const forbidden = new Set([
+  "password",
+  "pin_hash",
+  "encrypted_password",
+  "access_token",
+  "refresh_token",
+]);
+function safe(value) {
+  if (value && typeof value === "object")
+    for (const [key, item] of Object.entries(value)) {
+      assert.ok(!forbidden.has(key));
+      safe(item);
+    }
+}
+safe(overview);
+safe(await call(a.token, "account"));
+pass(
+  "dashboard responses do not expose passwords, PIN hashes or session secrets",
+);
+await call(adminToken, "payments", "POST", payment, 403);
+pass("admin access stays separate from customer payment actions");
+const adminAccount = await call(adminToken, "account");
+if (adminAccount.wallet)
+  await call(
+    a.token,
+    "recipient?account=" + adminAccount.wallet.accountNumber,
+    "GET",
+    undefined,
+    400,
+  );
+pass(
+  "the transfer form accepts customer accounts rather than the admin account",
+);
+const race = details("Race"),
+  raceBodies = [
+    { ...race, email: "race-a-" + tag + "@example.com" },
+    { ...race, email: "race-b-" + tag + "@example.com" },
+  ];
+const raceResponses = await Promise.all(
+  raceBodies.map((body) =>
+    fetch(base + "/auth/signup", {
+      method: "POST",
+      headers: {
+        apikey: config.publishableKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(40000),
+    }),
+  ),
+);
+assert.deepEqual(raceResponses.map((r) => r.status).sort(), [201, 409]);
+for (let i = 0; i < raceResponses.length; i++) {
+  const response = raceResponses[i];
+  const data = await response.json();
+  if (response.status === 201) {
+    const auth = client();
+    const result = await auth.auth.setSession(data.session);
+    assert.ifError(result.error);
+    created.push({
+      ...raceBodies[i],
+      id: result.data.user.id,
+      auth,
+      token: result.data.session.access_token,
+    });
+    record();
+  }
+}
+pass("racing signups for one phone number create exactly one account");
+const balanceBeforeLock = (await call(a.token, "account")).wallet.balance;
+for (const status of [400, 400, 429])
+  await call(
+    a.token,
+    "payments",
+    "POST",
+    { ...payment, id: randomUUID(), pin: "0000", amount: 100 },
+    status,
+  );
+await call(
+  a.token,
+  "payments",
+  "POST",
+  { ...payment, id: randomUUID(), amount: 100 },
+  429,
+);
+assert.equal(
+  (await call(a.token, "account")).wallet.balance,
+  balanceBeforeLock,
+);
+pass("repeated incorrect PINs pause payments and preserve all funds");
+const adminOut = await admin.auth.signOut({ scope: "local" });
+assert.ifError(adminOut.error);
+assert.equal((await admin.auth.getSession()).data.session, null);
+pass("the admin can sign out cleanly");
+for (const user of created) {
+  await user.auth.auth.signOut({ scope: "local" });
+}
+await otherDevice.auth.signOut({ scope: "local" });
+console.log(
+  `Completed ${checks} live demo checks. Disposable test identities are listed in ZAGPAY_TEST_RECORD when configured.`,
+);

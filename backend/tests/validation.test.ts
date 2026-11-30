@@ -1,143 +1,192 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  csvCell,
   paymentRequest,
   phone,
   pin,
-  statement,
+  signupRequest,
+  text,
   uuid,
 } from "../supabase/functions/zagpay-api/validation.ts";
-import {
-  mapSnapshot,
-  newId,
-  parseMoney,
-  parsePaymentQR,
-} from "../../frontend/lib/domain.ts";
-const base = {
-  id: "a1bbcb2a-e39c-4fb9-8f90-f33684b8d112",
+import { mapSnapshot, newId, parseMoney } from "../../frontend/lib/domain.ts";
+const id = "a1bbcb2a-e39c-4fb9-8f90-f33684b8d112";
+const signup = {
+  fullName: "Test Customer",
+  email: "customer@example.com",
+  phone: "0241234567",
+  password: "demo-password-1",
+  pin: "1684",
+};
+const payment = {
+  id,
   kind: "transfer",
-  network: "Zagpay",
-  recipient: "Test Recipient",
   account: "0241234567",
   amount: 5010,
-  provider: "Zagpay",
   pin: "1684",
   note: "Lunch",
-  saveRecipient: true,
 };
-test("payment amounts remain exact integer pesewas", () => {
+test("signup normalizes name, email and phone while preserving the chosen password", () => {
+  const result = signupRequest({
+    ...signup,
+    fullName: " Test Customer ",
+    email: " CUSTOMER@EXAMPLE.COM ",
+    phone: "+233 24 123 4567",
+    password: " pass phrase 1 ",
+  });
+  assert.equal(result.fullName, "Test Customer");
+  assert.equal(result.email, signup.email);
+  assert.equal(result.phone, signup.phone);
+  assert.equal(result.password, " pass phrase 1 ");
+});
+test("signup refuses invalid names, email addresses, passwords, phone numbers and PINs", () => {
+  for (const changes of [
+    { fullName: "A" },
+    { fullName: "" },
+    { email: "invalid" },
+    { email: "a\nb@example.com" },
+    { password: "short" },
+    { password: "x".repeat(129) },
+    { phone: "123" },
+    { pin: "abcd" },
+    { pin: 1234 },
+  ])
+    assert.throws(() => signupRequest({ ...signup, ...changes }));
+});
+test("customers cannot choose an admin role or account balance during signup", () => {
+  const result = signupRequest({
+    ...signup,
+    role: "admin",
+    app_metadata: { role: "admin" },
+    balance: 99999999,
+    email_confirm: false,
+  });
+  assert.deepEqual(Object.keys(result).sort(), [
+    "email",
+    "fullName",
+    "password",
+    "phone",
+    "pin",
+  ]);
+});
+test("four numeric digits are required for a payment PIN", () => {
+  for (const value of [null, undefined, 1234, "123", "12345", "abcd", " 1234"])
+    assert.throws(() => pin(value));
+  assert.equal(pin("0123"), "0123");
+});
+test("money values keep exact pesewa precision", () => {
   assert.equal(parseMoney("50.10"), 5010);
   assert.equal(parseMoney("0.01"), 1);
-  assert.equal(paymentRequest(base).amount, 5010);
+  assert.equal(parseMoney("10000.00"), 1000000);
 });
-test("invalid monetary input never becomes a payment", () => {
+test("invalid monetary input cannot become a payment", () => {
   for (const amount of [NaN, Infinity, -1, 0, 1.5, 1000001, "5010", null])
-    assert.throws(() => paymentRequest({ ...base, amount }));
+    assert.throws(() => paymentRequest({ ...payment, amount }));
   for (const value of ["-1", "0", "NaN", "1e3", ".50", "10.001", "100000.00"])
     assert.throws(() => parseMoney(value));
 });
-test("the server drops caller-controlled identity, balance and status fields", () => {
+test("the payment API accepts only transfers and demo top-ups", () => {
+  for (const kind of ["qr", "bill", "airtime", "grant_funds", "opening"])
+    assert.throws(() => paymentRequest({ ...payment, kind }));
+});
+test("the payment API drops caller-selected identity, status, recipient name, fee and role", () => {
   const result = paymentRequest({
-    ...base,
-    userId: "another-user",
+    ...payment,
+    userId: "other",
     balance: 999999,
     status: "completed",
     fee: -100,
+    recipient: "Fake name",
+    role: "admin",
   });
-  assert.equal(Object.hasOwn(result, "userId"), false);
-  assert.equal(Object.hasOwn(result, "balance"), false);
-  assert.equal(Object.hasOwn(result, "status"), false);
-  assert.equal(Object.hasOwn(result, "fee"), false);
+  assert.deepEqual(Object.keys(result).sort(), [
+    "account",
+    "amount",
+    "id",
+    "kind",
+    "note",
+    "pin",
+  ]);
 });
-test("phone aliases normalize to one Ghana identifier", () => {
+test("top-ups always target the signed-in wallet", () => {
+  assert.equal(
+    paymentRequest({ ...payment, kind: "topup", account: "another-user" })
+      .account,
+    "self",
+  );
+});
+test("Ghana phone aliases normalize to one identifier", () => {
   assert.equal(phone("+233 24 123 4567"), "0241234567");
   assert.equal(phone("020-123-4567"), "0201234567");
   for (const value of ["0441234567", "024123", "+44201234567", null])
     assert.throws(() => phone(value));
 });
-test("four numeric digits are required for every payment PIN", () => {
-  for (const value of [null, undefined, 1234, "123", "12345", "abcd", " 1234"])
-    assert.throws(() => pin(value));
-  assert.equal(pin("0123"), "0123");
-});
-test("unknown networks and payment kinds cannot reach the ledger", () => {
-  assert.throws(() => paymentRequest({ ...base, network: "admin" }));
-  assert.throws(() => paymentRequest({ ...base, kind: "grant_funds" }));
-});
-test("notes and recipient fields are bounded", () => {
-  assert.throws(() => paymentRequest({ ...base, note: "x".repeat(121) }));
-  assert.throws(() => paymentRequest({ ...base, recipient: "" }));
-  assert.throws(() => paymentRequest({ ...base, account: "x".repeat(33) }));
-});
-test("Zagpay account numbers and phones are accepted without conversion errors", () => {
+test("transfer recipients accept only valid phone and Zagpay account numbers", () => {
   assert.equal(
-    paymentRequest({ ...base, account: "ZG0010000001" }).account,
+    paymentRequest({ ...payment, account: "ZG0010000001" }).account,
     "ZG0010000001",
   );
   assert.equal(
-    paymentRequest({ ...base, account: "+233241234567" }).account,
+    paymentRequest({ ...payment, account: "+233241234567" }).account,
     "0241234567",
   );
+  for (const account of ["not-an-account", "ZG123", "x".repeat(33)])
+    assert.throws(() => paymentRequest({ ...payment, account }));
 });
-test("idempotency references are real UUIDs", () => {
-  assert.equal(uuid(base.id), base.id);
+test("notes and names are bounded and cannot contain NUL characters", () => {
+  assert.throws(() => paymentRequest({ ...payment, note: "x".repeat(121) }));
+  assert.throws(() => paymentRequest({ ...payment, note: "a\0b" }));
+  assert.throws(() => text("x\0y", "name"));
+  assert.throws(() => text(" ", "name"));
+});
+test("each payment gets a valid unique idempotency reference", () => {
+  assert.equal(uuid(id), id);
   assert.throws(() => uuid("arbitrary-operation"));
-  assert.notEqual(newId(), newId());
+  const first = newId(),
+    second = newId();
+  assert.equal(uuid(first), first);
+  assert.notEqual(first, second);
 });
-test("QR payloads accept only Zagpay recipients and positive amounts", () => {
-  assert.equal(parsePaymentQR("ZAG-CAMPUS").network, "Card");
-  assert.equal(
-    parsePaymentQR(
-      "zagpay://pay?merchant=Recipient&account=ZG0010000001&amount=50.10",
-    ).network,
-    "Zagpay",
-  );
+test("unknown snapshot formats and roles are refused", () => {
   for (const value of [
-    "javascript:alert(1)",
-    "https://example.com/pay",
-    "zagpay://pay?merchant=Shop&account=bad",
-    "zagpay://pay?merchant=Shop&account=0241234567&amount=-1",
+    null,
+    { mode: "live" },
+    { mode: "sandbox", role: "owner", profile: null, wallet: null },
   ])
-    assert.throws(() => parsePaymentQR(value));
+    assert.throws(() => mapSnapshot(value));
 });
-test("CSV cells cannot inject formulas, even after leading whitespace", () => {
-  for (const value of [
-    "=SUM(A1)",
-    "+123",
-    "-1",
-    "@SUM(A1)",
-    '  =HYPERLINK("bad")',
-    "\t=1",
-    "\n=1",
-  ])
-    assert.ok(csvCell(value).startsWith("\"'"));
-  assert.equal(csvCell("A, B"), '"A, B"');
-  assert.equal(csvCell('A"B'), '"A""B"');
+test("customer and admin snapshots keep their explicit server role", () => {
+  for (const role of ["customer", "admin"] as const)
+    assert.equal(
+      mapSnapshot({ mode: "sandbox", role, profile: null, wallet: null }).role,
+      role,
+    );
 });
-test("statement export includes exact amounts and resulting balances", () => {
-  const csv = statement([
-    {
-      created_at: "2026-11-30",
-      reference: "ZAG-TEST",
-      recipient: "Recipient",
-      account: "0241234567",
-      direction: "out",
-      amount: 5010,
-      fee: 0,
-      balance_after: 244990,
-      note: "Lunch",
+test("snapshot mapping keeps transaction values and leaves the server response unchanged", () => {
+  const raw = {
+    mode: "sandbox",
+    role: "customer",
+    profile: null,
+    wallet: {
+      id: "wallet",
+      accountNumber: "ZG0010000001",
+      balance: 5010,
+      transactions: [
+        {
+          id,
+          recipient: "Customer",
+          account: "0241234567",
+          amount: 5010,
+          direction: "in",
+          kind: "transfer",
+          created_at: "2026-11-30T12:00:00Z",
+          reference: "ZAG-TEST",
+          balance_after: 5010,
+        },
+      ],
     },
-  ]);
-  assert.ok(csv.includes('"50.10"'));
-  assert.ok(csv.includes('"2449.90"'));
-  assert.ok(csv.includes("Balance after (GHS)"));
-});
-test("unexpected snapshot formats are rejected instead of becoming fake balances", () => {
-  assert.throws(() => mapSnapshot({ mode: "live" }));
-  assert.throws(() => mapSnapshot(null));
-  assert.deepEqual(
-    mapSnapshot({ mode: "sandbox", profile: null, wallet: null }),
-    { mode: "sandbox", profile: null, wallet: null },
-  );
+  };
+  const mapped = mapSnapshot(raw);
+  assert.equal(mapped.wallet!.transactions[0].date, "2026-11-30T12:00:00Z");
+  assert.equal(mapped.wallet!.transactions[0].amount, 5010);
+  assert.ok("created_at" in raw.wallet.transactions[0]);
 });

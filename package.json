@@ -1,6 +1,6 @@
 {
   "name": "zagpay",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "workspaces": [
     "frontend"
@@ -14,13 +14,19 @@
     "start": "npm run start --workspace=@zagpay/frontend",
     "preview": "npm run start --workspace=@zagpay/frontend",
     "typecheck": "npm run typecheck --workspace=@zagpay/frontend",
-    "test": "node --experimental-strip-types --test backend/tests/*.test.ts",
-    "check": "npm run typecheck && npm test"
+    "test": "npm run test:unit && npm run test:ui",
+    "check": "npm run typecheck && npm test",
+    "test:unit": "node --experimental-strip-types --test backend/tests/*.test.ts",
+    "test:ui": "vitest run",
+    "test:live": "node backend/tests/live.integration.mjs"
   },
   "devDependencies": {
-    "@simplewebauthn/server": "14.1.0",
+    "@testing-library/react": "16.3.2",
+    "@testing-library/user-event": "14.6.1",
     "@types/node": "24.10.0",
-    "typescript": "5.9.3"
+    "jsdom": "27.4.0",
+    "typescript": "5.9.3",
+    "vitest": "4.0.18"
   },
   "type": "module"
 }

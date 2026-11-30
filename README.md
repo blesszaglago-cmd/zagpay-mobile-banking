@@ -1,82 +1,52 @@
-# Zagpay
+# Zagpay demo
 
-A responsive banking web application for GCTU HCI coursework. Zagpay uses a Next.js frontend, a Supabase Edge API, Supabase Auth and a shared PostgreSQL database. Group members can run the same source on different computers and access the same saved accounts.
+A small banking coursework demo with a shared Supabase database, a customer dashboard and an admin dashboard. The interface uses the supplied banking recording's blue palette and illustration, with responsive layouts for phones and computers.
 
-The supplied banking recording guides the colours, illustrations, onboarding, PIN screens, mobile dashboard and navigation. The desktop layout provides a full dashboard with a sidebar, account details, cards and cash flow. The frontend/backend separation follows the Zag Job Search project.
+## Run it in VS Code
 
-## Run in VS Code
-
-Install **Node.js 24 LTS**. Download the latest ZIP from this repository, extract it and open the extracted folder in VS Code. Open **Terminal → New Terminal** in the folder containing this README and `package.json`.
+Install **Node.js 24**. Download the latest ZIP from this repository, extract it and open the folder containing `package.json` in VS Code. In that folder's terminal, run:
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Keep the terminal running. The checked-in configuration contains the public Supabase connection values, so your group does not need database passwords or server keys to run the frontend.
+Open [http://localhost:3000](http://localhost:3000). Keep the terminal running. The public Supabase connection is already configured. Every group member can run this source and use the same saved database.
 
-If you use Git:
+If you downloaded an older ZIP, download the current version again. ZIPs do not update automatically. If you cloned with Git, use `git pull`, then `npm ci` and `npm run dev`.
 
-```sh
-git clone https://github.com/blesszaglago-cmd/zagpay-mobile-banking.git
-cd zagpay-mobile-banking
-npm ci
-npm run dev
-```
+## Simple account flow
 
-For later updates, stop the server with Ctrl+C, run `git pull` and `npm ci`, then run `npm run dev`. A previously downloaded ZIP does not receive updates. Download a fresh copy when using ZIPs.
+1. Choose **Create account**.
+2. Enter a name, email, Ghana phone number, password and four-digit payment PIN.
+3. The account opens immediately with GH₵ 2,500 in test funds.
+4. Sign out and sign in again with the same email and password.
 
-## Connected services and current status
+Email is a login identifier in this demo. There are no verification codes, confirmation emails, email recovery, passkeys or mail-service dependencies. An unfinished account from the earlier version can sign in and complete its name, phone and PIN once.
 
-| Service                            | Status                                                                                                        |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Supabase project                   | **Zagpay**, a separate project in **ZagJobSearch**, on the free plan                                          |
-| Database and banking API           | Deployed and tested with independent customer sessions                                                        |
-| Email/password login               | Uses Supabase Auth with verified accounts                                                                     |
-| Passkeys                           | Real WebAuthn registration and signed challenge verification                                                  |
-| Signup and password recovery email | Prepared to reuse Job Search's existing Gmail service. Delivery is blocked while Vercel disables that backend |
-| Public frontend deployment         | Blocked by the same Vercel team restriction. Local development works                                          |
+Use fictional details for coursework testing. All payments use demo funds.
 
-On 30 November 2026, Vercel returned HTTP 402, `resource_creation_blocked`, for a deployment request and `DEPLOYMENT_DISABLED` for the existing Job Search backend. Resolve that restriction before expecting public signup emails or a Vercel deployment to work. The application reports a delivery failure rather than displaying a fake verification success.
+## What is included
 
-Review account access is provided privately. There are no public passwords or fixed verification codes in this repository. An account administrator can also create a confirmed coursework user through **Supabase → Authentication → Users → Add user**. That user then logs in and creates their payment PIN through Zagpay.
+| Customer dashboard                  | Admin dashboard                            |
+| ----------------------------------- | ------------------------------------------ |
+| Balance and account number          | Customer count and total demo balance      |
+| Send funds to another customer      | Saved customer accounts and account search |
+| Add demo funds                      | Recent customer transactions               |
+| View and search transaction history | Refresh saved information                  |
+| Edit the profile name and sign out  | Sign out                                   |
 
-## Account and payment behaviour
+Transfers use the recipient's phone or Zagpay account number. Review the registered recipient and amount, then confirm with your payment PIN. Both wallets and transaction histories update together in Supabase. Retrying a payment cannot create an extra debit.
 
-- Accounts, balances, transactions, card controls, saved recipients and notifications live in the shared database.
-- Email verification uses a server-generated Auth code. Password recovery uses a separate recovery code and an authenticated password update.
-- New completed accounts receive GH₵ 2,500 in sandbox credit, recorded as an opening ledger entry. Onboarding cannot issue that credit again.
-- Zagpay transfers resolve the registered recipient and update both wallets in one database transaction. Retrying a request does not create a second debit.
-- Amounts use integer pesewas. Payments require the owner's server-verified four-digit PIN. Three incorrect PINs pause confirmation for one minute.
-- Card freezing and online-payment controls are enforced by the API. PINs and device public keys are never included in account snapshots.
-- History supports search, incoming/outgoing filters, receipts and a complete CSV statement export. Realtime subscriptions refresh the signed-in customer's changes.
-- Passkeys use the device's supported fingerprint, face or screen lock. Device support and HTTPS or localhost are required. Registration can be skipped.
-- Camera scanning reads Zagpay payment URIs. `ZAG-CAMPUS` opens a labelled sample merchant payment.
+Cards, scanning, bill providers, email services, device setup, downloads and exports are outside this version.
 
-Balances represent coursework test funds. Mobile money, bank, bill, airtime and card payments record sandbox activity. They do not move money through external providers. Connecting a real provider requires a separate provider integration and server-side webhook handling.
+## Admin access
 
-## Source structure
+The same **Sign in** form opens the correct dashboard. The first privately supplied review login is the admin account. The second is a customer account. Their passwords are unchanged. Public signups always create customers; users cannot select or assign an admin role.
 
-| Location                                 | Purpose                                                             |
-| ---------------------------------------- | ------------------------------------------------------------------- |
-| `frontend/app/`                          | Next.js pages, global styles and same-origin API routes             |
-| `frontend/components/`                   | Account screens, authentication, payments, receipts and scanner     |
-| `frontend/lib/`                          | Auth client, account state, exact money handling and device sign-in |
-| `frontend/config/supabase-public.json`   | Public URL and publishable key for the shared project               |
-| `backend/supabase/functions/zagpay-api/` | Authenticated banking, mail and WebAuthn API                        |
-| `backend/supabase/migrations/`           | Database schema, row access rules and atomic ledger functions       |
-| `backend/tests/`                         | Input, cryptographic and opt-in live integration checks             |
-| `docs/`                                  | Architecture, group setup, HCI plan and presentation instructions   |
+Admin access is checked on the backend using Supabase's server-owned account metadata. Frontend links and profile fields cannot grant it. Login credentials are not stored in this public repository.
 
-See [backend setup](backend/README.md), [architecture](docs/ARCHITECTURE.md), [group contribution guide](docs/CONTRIBUTING.md), [HCI plan](docs/HCI.md) and [presentation walkthrough](docs/PRESENTATION.md).
-
-## Configuration and secrets
-
-The existing public configuration is enough for the shared coursework project. To use another project, copy `frontend/.env.example` to `frontend/.env.local` and set its URL and publishable key. Restart the dev server after changing configuration.
-
-Keep payment-provider credentials, mail credentials and Supabase server keys on the backend. Do not put them in `NEXT_PUBLIC_` variables, the public repository or customer-readable database tables. Supabase's publishable key identifies the project; row access rules and authenticated API checks protect the records.
-
-## Checks and production build
+## Checks
 
 ```sh
 npm run check
@@ -84,6 +54,21 @@ npm run build
 npm start
 ```
 
-GitHub Actions runs the checks and production build on pushes and pull requests. The live integration suites require disposable confirmed users and are not run against customer accounts. See the backend guide for their fixture format.
+The automated checks cover forms, signup/signin, dashboard routing, payment interaction, input handling and request-origin rules. The opt-in live suite covers actual Supabase signup, signin, customer/admin access, persistence, transfers, concurrent requests and failed payments. See [backend checks](backend/README.md).
 
-This is an online web application. It does not cache account data for offline use. A phone on the same Wi-Fi can open `http://YOUR_COMPUTER_IP:3000`; camera access and passkeys need HTTPS or localhost. Use a hosted HTTPS deployment for those features on a phone.
+GitHub Actions installs dependencies, runs the checks and builds the production application on each push.
+
+## Source
+
+| Location                                 | Purpose                                                     |
+| ---------------------------------------- | ----------------------------------------------------------- |
+| `frontend/app/`                          | Web pages, styling and same-origin API routes               |
+| `frontend/components/`                   | Signup, signin, customer/admin dashboards and payment forms |
+| `frontend/lib/`                          | Account state, Auth client and money handling               |
+| `backend/supabase/functions/zagpay-api/` | Small authenticated API and immediate demo signup           |
+| `backend/supabase/migrations/`           | Saved accounts, ledger and backend access rules             |
+| `backend/tests/`, `frontend/tests/`      | Automated and live checks                                   |
+
+The API and database use the separate free **Zagpay** Supabase project in **ZagJobSearch**. Server keys stay on the backend. The checked-in URL and publishable key are public connection settings. Do not put private credentials in frontend variables or source control.
+
+Internet access is needed for Supabase. This version has not been deployed to Vercel. Frontend deployment can follow once the demo is approved and hosting is ready.

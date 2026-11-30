@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { publishableKey, supabaseUrl } from "@/lib/config";
 import { isSameOrigin } from "@/lib/request-origin";
 const allowed =
-  /^(account|onboard|recipient|payments|pin|profile|preferences|card|notifications\/read|beneficiaries\/[a-f0-9-]{36}|statement|auth\/(signup|resend|recovery|passkey\/(options|verify))|passkeys\/register\/(options|verify))$/;
+  /^(account|onboard|recipient|payments|profile|admin\/overview|auth\/signup)$/;
 async function handler(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },

@@ -27,8 +27,6 @@ interface BankState {
   snapshot: Snapshot | null;
   loading: boolean;
   error: string;
-  recovery: boolean;
-  finishRecovery: () => void;
   refresh: () => Promise<void>;
   api: <T = unknown>(path: string, options?: RequestInit) => Promise<T>;
   update: (path: string, data: unknown, method?: string) => Promise<Snapshot>;
@@ -45,8 +43,7 @@ export function BankProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null),
     [snapshot, setSnapshot] = useState<Snapshot | null>(null),
     [loading, setLoading] = useState(true),
-    [error, setError] = useState(""),
-    [recovery, setRecovery] = useState(false);
+    [error, setError] = useState("");
   const current = useRef<Session | null>(null),
     generation = useRef(0);
   const apply = useCallback((data: unknown) => {
@@ -107,8 +104,7 @@ export function BankProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       } else change(data.session);
     });
-    const { data } = supabase.auth.onAuthStateChange((event, s) => {
-      if (event === "PASSWORD_RECOVERY") setRecovery(true);
+    const { data } = supabase.auth.onAuthStateChange((_event, s) => {
       change(s);
     });
     return () => {
@@ -120,13 +116,7 @@ export function BankProvider({ children }: { children: ReactNode }) {
     if (!session?.user.id || !snapshot?.wallet?.id) return;
     let timer: ReturnType<typeof setTimeout>;
     const channel = supabase.channel("account-" + session.user.id);
-    for (const table of [
-      "accounts",
-      "transactions",
-      "notifications",
-      "cards",
-      "preferences",
-    ])
+    for (const table of ["accounts", "transactions"])
       channel.on(
         "postgres_changes",
         {
@@ -166,7 +156,6 @@ export function BankProvider({ children }: { children: ReactNode }) {
       },
       cache: "no-store",
     });
-    if (path === "statement" && r.ok) return (await r.text()) as T;
     const body = await r.json();
     if (!r.ok)
       throw new APIError(
@@ -188,7 +177,6 @@ export function BankProvider({ children }: { children: ReactNode }) {
     setSnapshot(null);
     setSession(null);
     setError("");
-    setRecovery(false);
   }
   return (
     <Context.Provider
@@ -197,8 +185,6 @@ export function BankProvider({ children }: { children: ReactNode }) {
         snapshot,
         loading,
         error,
-        recovery,
-        finishRecovery: () => setRecovery(false),
         refresh,
         api,
         apply,
