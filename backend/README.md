@@ -55,7 +55,7 @@ Configure exact allowed origins in `device-crypto.ts` before deploying to anothe
 
 ## Tests
 
-`npm run check` runs TypeScript validation and 19 input/cryptographic tests. The following suites make real changes to disposable test users:
+`npm run check` runs TypeScript validation and input, cryptographic and request-origin tests. The following suites make real changes to disposable test users:
 
 ```sh
 ZAGPAY_TEST_FIXTURES=/private/path/fixtures.json node backend/tests/live.integration.mjs

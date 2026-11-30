@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { publishableKey, supabaseUrl } from "@/lib/config";
+import { isSameOrigin } from "@/lib/request-origin";
 const allowed =
   /^(account|onboard|recipient|payments|pin|profile|preferences|card|notifications\/read|beneficiaries\/[a-f0-9-]{36}|statement|auth\/(signup|resend|recovery|passkey\/(options|verify))|passkeys\/register\/(options|verify))$/;
 async function handler(
@@ -13,10 +14,7 @@ async function handler(
   const token = request.headers.get("authorization");
   if (!path.startsWith("auth/") && !token?.startsWith("Bearer "))
     return Response.json({ error: "Please log in." }, { status: 401, headers });
-  if (
-    request.method !== "GET" &&
-    request.headers.get("origin") !== request.nextUrl.origin
-  )
+  if (request.method !== "GET" && !isSameOrigin(request))
     return Response.json(
       { error: "The request origin is invalid." },
       { status: 403, headers },
