@@ -1,0 +1,5 @@
+project_id = "zagpay"
+
+[functions.zagpay-api]
+# The function explicitly verifies each protected request using Auth getUser.
+verify_jwt = false

@@ -12,7 +12,7 @@ Initial target: adults in Ghana who use a smartphone for everyday payments, incl
 
 Primary tasks:
 
-1. Create a local demonstration account and log in.
+1. Create and verify an account, set a transaction PIN and log in.
 2. Find and reveal the account balance.
 3. Send a specified amount to a known recipient.
 4. Check the recipient and amount before confirming.
@@ -22,20 +22,20 @@ Primary tasks:
 
 ## Design rationale
 
-| HCI consideration | Implementation | What to evaluate |
-| --- | --- | --- |
-| User goals | Send, Top Up, Manage Cards and Scan To Pay appear on the home screen | Can participants find the correct action without help? |
-| Recognition and memory | Labelled navigation, saved recipients, visible review details and amount presets | Do labels reduce hesitation and errors? |
-| Attention | Strong blue account area and primary buttons; quieter supporting content | Do users notice important information at the right time? |
-| Mental models | Send → recipient/amount → review → PIN → receipt | Does the sequence match participants’ expectations? |
-| Feedback | Field errors, explicit confirmation, receipts and updated balance/history | Can users explain whether a payment succeeded? |
-| Error prevention | Positive amounts, two-decimal input, balance checks and confirmation before debit | Can participants notice and correct a wrong amount? |
-| Error recovery | Edit details, retry PIN, top-up and filter reset | Can participants recover without restarting? |
-| Privacy and control | Balance visibility control, clear demo labels, logout and data reset | Do users understand the scope of the demonstration? |
-| Individual differences | Text labels alongside icons, numeric PIN keyboard, readable forms and reduced-motion support | Can users with different experience complete the same tasks? |
-| Accessibility | Semantic controls, explicit labels, keyboard focus, dialog focus containment and status/error announcements | Verify keyboard and screen-reader use with actual users |
+| HCI consideration      | Implementation                                                                                              | What to evaluate                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| User goals             | Send, Top Up, Manage Cards and Scan To Pay appear on the home screen                                        | Can participants find the correct action without help?         |
+| Recognition and memory | Labelled navigation, saved recipients, visible review details and amount presets                            | Do labels reduce hesitation and errors?                        |
+| Attention              | Strong blue account area and primary buttons; quieter supporting content                                    | Do users notice important information at the right time?       |
+| Mental models          | Send → recipient/amount → review → PIN → receipt                                                            | Does the sequence match participants’ expectations?            |
+| Feedback               | Field errors, explicit confirmation, receipts and updated balance/history                                   | Can users explain whether a payment succeeded?                 |
+| Error prevention       | Positive amounts, two-decimal input, balance checks and confirmation before debit                           | Can participants notice and correct a wrong amount?            |
+| Error recovery         | Edit details, retry PIN, top-up and filter reset                                                            | Can participants recover without restarting?                   |
+| Privacy and control    | Balance visibility, per-customer data access, sandbox labels and logout                                     | Do users understand the scope of their account and test funds? |
+| Individual differences | Text labels alongside icons, numeric PIN keyboard, readable forms and reduced-motion support                | Can users with different experience complete the same tasks?   |
+| Accessibility          | Semantic controls, explicit labels, keyboard focus, dialog focus containment and status/error announcements | Verify keyboard and screen-reader use with actual users        |
 
-The code uses a six-digit verification field to match its instruction. PIN screens describe PIN setup rather than asking for an unrelated Ghana Card photo. Home actions lead to working task flows instead of ending at the initial dashboard.
+The verification field follows the actual Auth code length returned by the server. PIN screens describe PIN setup. The desktop dashboard and mobile layout provide the same account tasks. Passkeys use the supported device's own authentication prompt. Public verification-email delivery remains blocked by the existing mail backend's hosting restriction.
 
 ## Planned user research
 
@@ -71,15 +71,15 @@ Use follow-up questions about concrete experiences. Do not treat preference stat
 
 Suggested tasks:
 
-| Task | Scenario | Success evidence |
-| --- | --- | --- |
-| Balance | Find how much money is available | Participant reveals the correct balance |
-| Transfer | Send GH₵ 50 to Kwame, then obtain a receipt | Correct recipient, amount and a completed demo receipt |
-| Recovery | Attempt an amount exceeding the available balance | Participant understands the message and corrects the amount |
-| Review | Change the amount before final confirmation | Participant returns to the form and confirms the corrected details |
-| PIN | Enter an incorrect PIN once, then recover | No debit after the wrong PIN; one debit after valid confirmation |
-| History | Find the transfer to Kwame | Correct transaction found through history/search |
-| Card | Pause the card, then attempt a sample QR payment | Participant understands that card payments are paused |
+| Task     | Scenario                                                          | Success evidence                                                         |
+| -------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Balance  | Find how much money is available                                  | Participant reveals the correct balance                                  |
+| Transfer | Send GH₵ 50 to another confirmed test user, then obtain a receipt | Correct recipient, amount, persisted receipt and matching incoming entry |
+| Recovery | Attempt an amount exceeding the available balance                 | Participant understands the message and corrects the amount              |
+| Review   | Change the amount before final confirmation                       | Participant returns to the form and confirms the corrected details       |
+| PIN      | Enter an incorrect PIN once, then recover                         | No debit after the wrong PIN; one debit after valid confirmation         |
+| History  | Find the transfer to the test recipient                           | Correct transaction found through history/search                         |
+| Card     | Pause the card, then attempt a sample QR payment                  | Participant understands that card payments are paused                    |
 
 Suggested recording fields: participant code, task, completion, seconds, errors, assistance, observed issue, quote, severity and proposed change. Keep recordings and consent details outside this public repository.
 
@@ -87,12 +87,12 @@ Analysis proposal: group interview/observation notes into themes, connect each t
 
 ## Evidence and evaluation limits
 
-Automated functional tests check ledger behaviour and input handling. A browser walkthrough checks that the implemented controls can be used. Neither substitutes for participant research, an accessibility audit or a production banking security assessment.
+Automated functional tests check ledger behaviour, input handling, row access and WebAuthn proofs. Live integration checks exercise separate account sessions. A component walkthrough checks desktop/mobile layouts, search and receipts with disconnected test data. These checks do not substitute for participant research, an accessibility audit or a production banking security assessment.
 
 ## Teaching materials supplied
 
-- GCTU, *Human Computer Interaction, Lecture Two: Fundamental Concepts in HCI*, semester 2026/2027.
-- GCTU, *Human Computer Interaction, Lecture Four: Human Behaviour and Interaction*, CSSD 353, semester 2026/2027.
-- GCTU, *Human Computer Interaction, Lecture Five: User Research Methods*, CSSD 353, semester 2026/2027.
+- GCTU, _Human Computer Interaction, Lecture Two: Fundamental Concepts in HCI_, semester 2026/2027.
+- GCTU, _Human Computer Interaction, Lecture Four: Human Behaviour and Interaction_, CSSD 353, semester 2026/2027.
+- GCTU, _Human Computer Interaction, Lecture Five: User Research Methods_, CSSD 353, semester 2026/2027.
 
 Use the actual assignment’s required citation style and the original slides when preparing a submitted report.

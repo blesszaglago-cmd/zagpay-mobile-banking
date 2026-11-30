@@ -1,12 +1,21 @@
-# Zagpay mobile banking
+# Zagpay
 
-A working mobile banking prototype for GCTU Human Computer Interaction coursework. The interface follows the supplied Zagpay video: blue and white, onboarding, registration, login, verification, PIN setup, fingerprint demonstration, account dashboard and four main navigation tabs.
+A responsive banking web application for GCTU HCI coursework. Zagpay uses a Next.js frontend, a Supabase Edge API, Supabase Auth and a shared PostgreSQL database. Group members can run the same source on different computers and access the same saved accounts.
 
-**Coursework simulation:** balances, transfers, mobile money, bank providers, cards, verification codes and payments are fictional. The app has no bank or payment-provider connection. Accounts and transactions stay in one browser on one device.
+The supplied banking recording guides the colours, illustrations, onboarding, PIN screens, mobile dashboard and navigation. The desktop layout provides a full dashboard with a sidebar, account details, cards and cash flow. The frontend/backend separation follows the Zag Job Search project.
 
-## Run it on your computer
+## Run in VS Code
 
-Install **Node.js 24 LTS** and Git. On Windows, use PowerShell, Command Prompt or the VS Code terminal.
+Install **Node.js 24 LTS**. Download the latest ZIP from this repository, extract it and open the extracted folder in VS Code. Open **Terminal → New Terminal** in the folder containing this README and `package.json`.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000). Keep the terminal running. The checked-in configuration contains the public Supabase connection values, so your group does not need database passwords or server keys to run the frontend.
+
+If you use Git:
 
 ```sh
 git clone https://github.com/blesszaglago-cmd/zagpay-mobile-banking.git
@@ -15,112 +24,66 @@ npm ci
 npm run dev
 ```
 
-Open the **Local** address printed in the terminal. Keep that terminal open while presenting. Each group member can clone the same public repository. No API keys, database account or paid service is needed.
+For later updates, stop the server with Ctrl+C, run `git pull` and `npm ci`, then run `npm run dev`. A previously downloaded ZIP does not receive updates. Download a fresh copy when using ZIPs.
 
-To get later changes:
+## Connected services and current status
 
-```sh
-git pull
-npm ci
-npm run dev
-```
+| Service                            | Status                                                                                                        |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Supabase project                   | **Zagpay**, a separate project in **ZagJobSearch**, on the free plan                                          |
+| Database and banking API           | Deployed and tested with independent customer sessions                                                        |
+| Email/password login               | Uses Supabase Auth with verified accounts                                                                     |
+| Passkeys                           | Real WebAuthn registration and signed challenge verification                                                  |
+| Signup and password recovery email | Prepared to reuse Job Search's existing Gmail service. Delivery is blocked while Vercel disables that backend |
+| Public frontend deployment         | Blocked by the same Vercel team restriction. Local development works                                          |
 
-If you already have the ZIP instead, extract it, open a terminal in the folder containing `package.json`, then run `npm ci` and `npm run dev`. Do not double-click `index.html`.
+On 30 November 2026, Vercel returned HTTP 402, `resource_creation_blocked`, for a deployment request and `DEPLOYMENT_DISABLED` for the existing Job Search backend. Resolve that restriction before expecting public signup emails or a Vercel deployment to work. The application reports a delivery failure rather than displaying a fake verification success.
 
-## Demo accounts
+Review account access is provided privately. There are no public passwords or fixed verification codes in this repository. An account administrator can also create a confirmed coursework user through **Supabase → Authentication → Users → Add user**. That user then logs in and creates their payment PIN through Zagpay.
 
-| Account | Phone | Password | Payment PIN |
-| --- | --- | --- | --- |
-| Maame Mensah | `0241234567` | `Demo1234!` | `1234` |
-| Kwame Asante | `0207654321` | `Demo1234!` | `1234` |
+## Account and payment behaviour
 
-- **Registration/reset verification code:** `123456`. No SMS or email is sent.
-- **Sample merchant code:** `ZAG-CAMPUS`, Campus Café, GH₵ 25.00.
-- Maame starts with GH₵ 12,480.00. Kwame and new accounts start with GH₵ 2,500.00 of demo money.
-- These credentials apply to fresh sample data. If you change a password or PIN, use the new value.
-- On the first screen, choose **Explore the demo** for immediate access, or **Log in**, then **Use demo login**.
-- Use **More → Reset demo data** to restore the sample accounts.
+- Accounts, balances, transactions, card controls, saved recipients and notifications live in the shared database.
+- Email verification uses a server-generated Auth code. Password recovery uses a separate recovery code and an authenticated password update.
+- New completed accounts receive GH₵ 2,500 in sandbox credit, recorded as an opening ledger entry. Onboarding cannot issue that credit again.
+- Zagpay transfers resolve the registered recipient and update both wallets in one database transaction. Retrying a request does not create a second debit.
+- Amounts use integer pesewas. Payments require the owner's server-verified four-digit PIN. Three incorrect PINs pause confirmation for one minute.
+- Card freezing and online-payment controls are enforced by the API. PINs and device public keys are never included in account snapshots.
+- History supports search, incoming/outgoing filters, receipts and a complete CSV statement export. Realtime subscriptions refresh the signed-in customer's changes.
+- Passkeys use the device's supported fingerprint, face or screen lock. Device support and HTTPS or localhost are required. Registration can be skipped.
+- Camera scanning reads Zagpay payment URIs. `ZAG-CAMPUS` opens a labelled sample merchant payment.
 
-## What works
+Balances represent coursework test funds. Mobile money, bank, bill, airtime and card payments record sandbox activity. They do not move money through external providers. Connecting a real provider requires a separate provider integration and server-side webhook handling.
 
-| Area | Behaviour |
-| --- | --- |
-| Onboarding | Three introduction screens, skip, sign-up, login and quick demo access |
-| Registration | Name and Ghana phone validation, password confirmation, terms, six-digit demo code, four-digit PIN and optional fingerprint preview |
-| Login | Phone/password verification, demo password reset and a temporary lock after five failed attempts |
-| Dashboard | Show/hide balance, recent transactions, notifications, four quick actions and main navigation |
-| Transfers | Saved recipients, Zagpay, mobile money and bank demonstrations, notes and recipient saving |
-| Internal transfer | Debit sender and credit the other registered local Zagpay wallet together |
-| Top-ups | Add simulated money from a mobile money or bank source |
-| Payments | Airtime, data, ECG, Ghana Water, DStv and GCTU fees |
-| Scan to pay | Camera QR detection, merchant code, pasted payment URI and sample merchant payment |
-| Payment confirmation | Review recipient, account, amount, method, fee and total; verify PIN; show result |
-| Card controls | Reveal fictional details, freeze/unfreeze and disable/enable online demo card payments |
-| History | Search, incoming/outgoing filters, transaction details and CSV statement export |
-| Receipts | Download a text receipt or share using the browser’s supported share sheet |
-| Profile/security | Edit name, change PIN, enable/disable fingerprint demo and log out |
-| Persistence | Save local accounts, balances, settings and history across refreshes |
-| Offline/install | Production service worker, local fonts, icons and web app manifest |
+## Source structure
 
-External transfers simulate a debit and receipt. They do not deliver money to another machine or an actual provider. Internal Zagpay transfers require both accounts in this browser, such as the supplied Maame and Kwame accounts. Multi-tab concurrent use and multi-device synchronization are outside this prototype’s scope.
+| Location                                 | Purpose                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------- |
+| `frontend/app/`                          | Next.js pages, global styles and same-origin API routes             |
+| `frontend/components/`                   | Account screens, authentication, payments, receipts and scanner     |
+| `frontend/lib/`                          | Auth client, account state, exact money handling and device sign-in |
+| `frontend/config/supabase-public.json`   | Public URL and publishable key for the shared project               |
+| `backend/supabase/functions/zagpay-api/` | Authenticated banking, mail and WebAuthn API                        |
+| `backend/supabase/migrations/`           | Database schema, row access rules and atomic ledger functions       |
+| `backend/tests/`                         | Input, cryptographic and opt-in live integration checks             |
+| `docs/`                                  | Architecture, group setup, HCI plan and presentation instructions   |
 
-All demo fees are GH₵ 0.00. The limit is GH₵ 10,000.00 per transaction. Three incorrect transaction PINs temporarily pause confirmation for one minute. Freezing a card blocks demo card/QR payments; wallet transfers remain available.
+See [backend setup](backend/README.md), [architecture](docs/ARCHITECTURE.md), [group contribution guide](docs/CONTRIBUTING.md), [HCI plan](docs/HCI.md) and [presentation walkthrough](docs/PRESENTATION.md).
 
-The fingerprint screen is an interaction preview. It does **not** use an operating-system biometric prompt or authenticate identity. Ghana Card verification and live SMS are not implemented. Use fictional personal details.
+## Configuration and secrets
 
-## Present on another machine or phone
+The existing public configuration is enough for the shared coursework project. To use another project, copy `frontend/.env.example` to `frontend/.env.local` and set its URL and publishable key. Restart the dev server after changing configuration.
 
-Your group can clone the repository independently. The app does not depend on your machine or your account credentials.
+Keep payment-provider credentials, mail credentials and Supabase server keys on the backend. Do not put them in `NEXT_PUBLIC_` variables, the public repository or customer-readable database tables. Supabase's publishable key identifies the project; row access rules and authenticated API checks protect the records.
 
-For a phone on the **same Wi-Fi**, run `npm run dev` on the presentation computer and open the **Network** URL printed in the terminal. Camera access and installation generally require HTTPS or localhost, so use the sample merchant code when presenting over a plain HTTP Wi-Fi connection. Firewall and Wi-Fi client isolation can prevent local-network access.
-
-For an offline presentation, prepare the computer before arriving:
-
-```sh
-npm ci
-npm run build
-npm run preview
-```
-
-Open the preview address while connected once. The production service worker caches the application, including fonts. Keep the preview server running. The development server does not install the offline worker. Browser data is specific to the address and port, so development and production previews have separate demo accounts.
-
-To install from an HTTPS-hosted copy, use **Add to Home Screen** in a supported browser. On iPhone, open Safari, choose Share, then Add to Home Screen. This repository is a web app, not an Android APK or iOS native build.
-
-## Checks
+## Checks and production build
 
 ```sh
 npm run check
 npm run build
+npm start
 ```
 
-The test suite exercises money precision, account normalization, atomic internal transfers, insufficient funds, duplicate payments, top-ups, fee accounting, card restrictions, QR validation, CSV escaping and credential hashing. GitHub Actions runs these checks on pushes and pull requests.
+GitHub Actions runs the checks and production build on pushes and pull requests. The live integration suites require disposable confirmed users and are not run against customer accounts. See the backend guide for their fixture format.
 
-## Project structure
-
-```text
-src/
-  App.tsx             Dashboard, navigation and account screens
-  Auth.tsx            Registration, login, demo code, PIN and reset flows
-  PaymentFlow.tsx     Payment form, review, PIN confirmation and receipts
-  Scanner.tsx         Camera QR scan and merchant-code fallback
-  bank.tsx            App state, session and persistence boundary
-  domain.ts           Money, ledger operations, validation and exports
-  storage.ts          Local storage, salted credential hashing and sample data
-  components.tsx      Shared accessible controls and dialogs
-  Illustration.tsx    Local onboarding illustration
-  styles.css          Responsive visual design
-public/               Icons, avatar and installation manifest
-scripts/              Production offline-cache generation
-tests/                Behavioural banking tests
-docs/                 HCI rationale, research plan and presentation checklist
-```
-
-Built with React, TypeScript and Vite. Poppins fonts and Lucide icons are bundled locally. No remote image or font service is needed at runtime. Money is held as integer pesewas. Password and PIN representations use salted PBKDF2-SHA-256 hashes, but client-only storage and verification are not production banking security.
-
-## HCI work
-
-See [HCI design and research plan](docs/HCI.md) and [Presentation walkthrough](docs/PRESENTATION.md). These documents separate design decisions from research still to conduct. They do not claim that interviews or usability sessions have already happened.
-
-## Scope for a future live system
-
-A live service would need a separate authorized backend, server-side identity and authorization, a regulated banking/payment partner, verified onboarding, provider webhooks, a durable audited ledger and native/platform authentication. This repository deliberately implements the coursework interaction prototype.
+This is an online web application. It does not cache account data for offline use. A phone on the same Wi-Fi can open `http://YOUR_COMPUTER_IP:3000`; camera access and passkeys need HTTPS or localhost. Use a hosted HTTPS deployment for those features on a phone.

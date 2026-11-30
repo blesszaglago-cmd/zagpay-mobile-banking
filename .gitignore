@@ -1,4 +1,9 @@
 node_modules/
+.next/
+frontend/.next/
+frontend/next-env.d.ts
+.supabase/
+backend/supabase/.temp/
 dist/
 *.local
 .env

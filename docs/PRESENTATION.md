@@ -1,39 +1,36 @@
 # Presentation walkthrough
 
-## Before the session
+## Prepare the presentation computer
 
-1. Clone the repository on the actual presentation computer.
-2. Install Node.js 24, run `npm ci`, then `npm run check` and `npm run build`.
-3. Run `npm run preview`. Open the printed Local URL once while online.
-4. Use More → Reset demo data if you want a fresh demonstration.
-5. Confirm audio/video projection and browser zoom. Use a narrow browser window if presenting the mobile layout.
+1. Download or clone the latest repository, install Node.js 24 and run `npm ci`.
+2. Run `npm run check`, then `npm run build` and `npm start`.
+3. Open [http://localhost:3000](http://localhost:3000). Keep the server running and ensure internet access for Supabase.
+4. Use the privately supplied review access or two confirmed accounts created by the project maintainer. Check both logins beforehand.
+5. Check the projector and browser zoom. Narrow the browser to show the mobile layout, then widen it to show the desktop dashboard.
 
-## Suggested demonstration
+Public signup and password recovery email cannot be demonstrated until Vercel restores the existing Job Search mail backend. Do not use a fixed code or imply that email was delivered when the service reports a failure.
 
-1. Show the onboarding screens. Explain the primary goal: everyday mobile payments with a clear sequence and feedback.
-2. Choose Explore the demo, or log in as Maame with phone `0241234567` and password `Demo1234!`.
-3. Show/hide the balance. Identify the four home actions and bottom navigation.
-4. Open Transfers, choose Kwame and send GH₵ 50. Review the details, enter PIN `1234`, then show the receipt.
-5. Open Transactions, search for Kwame and inspect the new payment.
-6. Log out and log in as Kwame, `0207654321`, password `Demo1234!`, to show the incoming entry. Log back in as Maame.
-7. Add GH₵ 100 through Top Up. Explain that it is simulated.
-8. Open Payments and demonstrate electricity or airtime. Use a fictional customer reference.
-9. Freeze the card, then try Scan To Pay → Try a demo payment. Show the message explaining that the card is unavailable. Unfreeze it and repeat successfully.
-10. Show an incorrect PIN or insufficient balance message, then recover without completing an unintended debit.
-11. Show CSV statement export, notification reading and profile editing.
-12. Describe the user research plan and which usability claims still require actual participants.
+## Demonstrate the app
 
-## Registration alternative
-
-Use a fictional name and an unused valid-looking Ghana phone number. Choose a password with at least eight characters, a letter and a number. Enter demo verification code `123456`. Choose and confirm your own four-digit PIN. Skip or enable the clearly labelled fingerprint demonstration.
-
-New accounts start with GH₵ 2,500.00 in demo money. Use your chosen PIN for their payments.
+1. Show the introduction and explain the banking recording's visual influence.
+2. Log in and show the desktop overview, balance, account number and recent activity.
+3. Open the same account on a second computer to show shared database persistence.
+4. Choose Send, select Zagpay and enter the second confirmed user's account or phone. Review the resolved name and GH₵ 50 amount, then confirm with your chosen PIN.
+5. Show the receipt, outgoing entry and updated sender balance. On the second user's device, show the matching incoming entry and balance.
+6. Search transaction history and export the CSV statement.
+7. Add a GH₵ 100 sandbox top-up. Explain that external providers do not receive money.
+8. Freeze the card, then open Scan To Pay and try the labelled sample merchant. Show the refusal. Unfreeze the card and repeat with test funds.
+9. Enter an incorrect PIN once and show that the balance does not change. Correct the PIN before confirming.
+10. Edit the profile, refresh another device and show the saved name.
+11. If supported on HTTPS or localhost, add a passkey and test the device's own sign-in prompt. Skip this step if the device has no supported authenticator.
+12. Describe the planned user research and the usability evidence your group still needs to collect.
 
 ## Explain the scope accurately
 
-- The app is a responsive, installable web prototype. It is not an APK or native iPhone app.
-- All balances, providers, cards, identity codes and payments are fictional.
-- Internal transfers update two accounts stored in this browser. Group members do not share a live banking database.
-- Camera scanning depends on browser support, permission and HTTPS/localhost. Merchant code `ZAG-CAMPUS` is the fallback.
-- Fingerprint is a flow demonstration. It does not use real biometric authentication.
-- Interview and usability results must come from research your group actually conducts.
+- The database, authentication, account persistence, PIN checks and internal transfers run on the backend.
+- Balances are sandbox funds. External mobile money, bank, bill and card integrations are not connected.
+- New accounts receive one GH₵ 2,500 opening credit.
+- The app is a responsive web application. It is not a native Android or iPhone build.
+- Camera and passkey availability depends on browser support, HTTPS and device permission.
+- Email delivery and Vercel hosting remain blocked until the team restriction is resolved.
+- Research results must come from the interviews and usability sessions your group actually conducts.
